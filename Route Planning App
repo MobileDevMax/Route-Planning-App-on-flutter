@@ -1,0 +1,154 @@
+import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:location/location.dart';
+
+void main() => runApp(RoutePlannerApp());
+
+class RoutePlannerApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Route Planning App',
+      theme: ThemeData(
+        primarySwatch: Colors.blue,
+      ),
+      home: RoutePlannerPage(),
+    );
+  }
+}
+
+class RoutePlannerPage extends StatefulWidget {
+  @override
+  _RoutePlannerPageState createState() => _RoutePlannerPageState();
+}
+
+class _RoutePlannerPageState extends State<RoutePlannerPage> {
+  GoogleMapController? _mapController;
+  final Location _locationService = Location();
+
+  LatLng? _currentLocation;
+
+  final List<Marker> _markers = [];
+
+  final List<LatLng> _waypoints = [];
+
+  CameraPosition? _initialCameraPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeLocation();
+  }
+
+  // Initialize user location
+  Future<void> _initializeLocation() async {
+    final permission = await _locationService.requestPermission();
+    if (permission != PermissionStatus.granted) return;
+
+    final currentLocData = await _locationService.getLocation();
+    setState(() {
+      _currentLocation = LatLng(currentLocData.latitude!, currentLocData.longitude!);
+      _initialCameraPosition = CameraPosition(target: _currentLocation!, zoom: 14.0);
+    });
+  }
+
+  void _addWaypoint(LatLng position) {
+    final markerId = MarkerId('waypoint_${_waypoints.length}');
+    final marker = Marker(
+      markerId: markerId,
+      position: position,
+      infoWindow: InfoWindow(title: 'Waypoint ${_waypoints.length + 1}'),
+      icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue),
+    );
+
+    setState(() {
+      _markers.add(marker);
+      _waypoints.add(position);
+    });
+  }
+
+  Widget _buildWaypointList() {
+    return ListView.builder(
+      itemCount: _waypoints.length,
+      itemBuilder: (context, index) {
+        final point = _waypoints[index];
+        return ListTile(
+          leading: Icon(Icons.location_on),
+          title: Text('Waypoint ${index + 1}'),
+          subtitle: Text('Lat: ${point.latitude.toStringAsFixed(4)}, Lng: ${point.longitude.toStringAsFixed(4)}'),
+          trailing: IconButton(
+            icon: Icon(Icons.delete),
+            onPressed: () {
+              setState(() {
+                _markers.removeWhere((marker) => marker.markerId.value == 'waypoint_$index');
+                _waypoints.removeAt(index);
+              });
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMap() {
+    if (_initialCameraPosition == null) {
+      return Center(child: CircularProgressIndicator());
+    }
+
+    return GoogleMap(
+      initialCameraPosition: _initialCameraPosition!,
+      myLocationEnabled: true,
+      markers: Set<Marker>.from(_markers),
+      onMapCreated: (controller) {
+        _mapController = controller;
+      },
+      onTap: (position) {
+        _addWaypoint(position);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Route Planning'),
+        actions: [
+          IconButton(
+            icon: Icon(Icons.clear),
+            tooltip: 'Clear All Routes',
+            onPressed: () {
+              setState(() {
+                _markers.clear();
+                _waypoints.clear();
+              });
+            },
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(flex: 2, child: _buildMap()),
+          Expanded(
+            flex: 1,
+            child: Container(
+              padding: EdgeInsets.all(8.0),
+              color: Colors.grey[200],
+              child: _buildWaypointList(),
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _waypoints.isNotEmpty ? _generateRoute : null,
+        label: Text('Plan Route'),
+        icon: Icon(Icons.alt_route),
+      ),
+    );
+  }
+
+  void _generateRoute() {
+    final message = 'Calculating route for ${_waypoints.length} waypoints...';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+}
